@@ -1,0 +1,296 @@
+name: Build Chess Vision APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Create Chess Vision
+        run: |
+          mkdir -p app/src/main/java/com/chessvision/app
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          rootProject.name = "ChessVision"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.8.2' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.chessvision.app'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId "com.chessvision.app"
+                  minSdk 26
+                  targetSdk 35
+                  versionCode 1
+                  versionName "0.1"
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Chess Vision"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:screenOrientation="portrait"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/chessvision/app/MainActivity.java <<'EOF'
+          package com.chessvision.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.*;
+          import android.view.*;
+          import android.widget.*;
+          import android.content.Context;
+
+          public class MainActivity extends Activity {
+
+              Board board;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+
+                  getWindow().setStatusBarColor(
+                      Color.parseColor("#0D1117"));
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(Color.parseColor("#0D1117"));
+                  root.setPadding(24, 35, 24, 24);
+
+                  TextView title = new TextView(this);
+                  title.setText("♞  CHESS VISION");
+                  title.setTextSize(27);
+                  title.setTextColor(Color.parseColor("#42E69B"));
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  title.setGravity(Gravity.CENTER);
+                  root.addView(title);
+
+                  TextView status = new TextView(this);
+                  status.setText("Тренировка • Демоверсия 0.1");
+                  status.setTextSize(15);
+                  status.setGravity(Gravity.CENTER);
+                  status.setTextColor(Color.LTGRAY);
+                  status.setPadding(0, 15, 0, 30);
+                  root.addView(status);
+
+                  board = new Board(this);
+                  root.addView(board, new LinearLayout.LayoutParams(
+                      -1, 0, 1f));
+
+                  TextView info = new TextView(this);
+                  info.setText("Пример подсказки: e2 → e4");
+                  info.setTextSize(19);
+                  info.setTextColor(Color.parseColor("#42E69B"));
+                  info.setGravity(Gravity.CENTER);
+                  info.setPadding(0, 25, 0, 25);
+                  root.addView(info);
+
+                  Button toggle = new Button(this);
+                  toggle.setText("Скрыть стрелку");
+                  toggle.setOnClickListener(v -> {
+                      board.showArrow = !board.showArrow;
+                      board.invalidate();
+                      toggle.setText(board.showArrow
+                          ? "Скрыть стрелку"
+                          : "Показать стрелку");
+                  });
+                  root.addView(toggle);
+
+                  Button flip = new Button(this);
+                  flip.setText("Перевернуть доску");
+                  flip.setOnClickListener(v -> {
+                      board.flipped = !board.flipped;
+                      board.invalidate();
+                  });
+                  root.addView(flip);
+
+                  Button color = new Button(this);
+                  color.setText("Изменить цвет стрелки");
+                  color.setOnClickListener(v -> {
+                      board.arrowColor =
+                          (board.arrowColor + 1) % 4;
+                      board.invalidate();
+                  });
+                  root.addView(color);
+
+                  setContentView(root);
+              }
+
+              static class Board extends View {
+                  Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  boolean showArrow = true;
+                  boolean flipped = false;
+                  int arrowColor = 0;
+
+                  String[] pieces = {
+                      "♜♞♝♛♚♝♞♜",
+                      "♟♟♟♟♟♟♟♟",
+                      "        ",
+                      "        ",
+                      "        ",
+                      "        ",
+                      "♙♙♙♙♙♙♙♙",
+                      "♖♘♗♕♔♗♘♖"
+                  };
+
+                  int[] colors = {
+                      Color.parseColor("#00ED76"),
+                      Color.parseColor("#00E5FF"),
+                      Color.parseColor("#B66BFF"),
+                      Color.parseColor("#FF4141")
+                  };
+
+                  Board(Context context) {
+                      super(context);
+                  }
+
+                  @Override
+                  protected void onDraw(Canvas c) {
+                      super.onDraw(c);
+
+                      float size = Math.min(
+                          getWidth(), getHeight());
+                      float s = size / 8f;
+
+                      c.save();
+                      c.translate(
+                          (getWidth() - size) / 2f,
+                          (getHeight() - size) / 2f);
+
+                      p.setTextAlign(Paint.Align.CENTER);
+                      p.setTextSize(s * 0.79f);
+
+                      for (int y = 0; y < 8; y++) {
+                          for (int x = 0; x < 8; x++) {
+
+                              p.setStyle(Paint.Style.FILL);
+                              p.setColor(Color.parseColor(
+                                  (x + y) % 2 == 0
+                                  ? "#E8EED2"
+                                  : "#769656"));
+
+                              c.drawRect(
+                                  x*s, y*s,
+                                  (x+1)*s, (y+1)*s, p);
+
+                              int row = flipped ? 7-y : y;
+                              int col = flipped ? 7-x : x;
+
+                              char piece =
+                                  pieces[row].charAt(col);
+
+                              p.setColor(Color.BLACK);
+
+                              float baseline =
+                                  (y+0.5f)*s -
+                                  (p.ascent()+p.descent())/2f;
+
+                              c.drawText(
+                                  String.valueOf(piece),
+                                  (x+0.5f)*s,
+                                  baseline, p);
+                          }
+                      }
+
+                      if (showArrow) {
+                          float x = (flipped ? 3.5f : 4.5f)*s;
+                          float from = (flipped ? 1.5f : 6.5f)*s;
+                          float to = (flipped ? 3.5f : 4.5f)*s;
+                          float d = flipped ? 1f : -1f;
+
+                          p.setColor(colors[arrowColor]);
+                          p.setAlpha(215);
+                          p.setStrokeWidth(s*0.19f);
+                          p.setStrokeCap(Paint.Cap.ROUND);
+
+                          c.drawLine(
+                              x, from,
+                              x, to-d*s*0.30f, p);
+
+                          Path head = new Path();
+                          head.moveTo(x, to+d*s*0.10f);
+                          head.lineTo(
+                              x-s*0.32f, to-d*s*0.42f);
+                          head.lineTo(
+                              x+s*0.32f, to-d*s*0.42f);
+                          head.close();
+
+                          p.setStyle(Paint.Style.FILL);
+                          c.drawPath(head,p);
+                          p.setAlpha(255);
+                      }
+
+                      c.restore();
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Chess Vision
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessVision-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
